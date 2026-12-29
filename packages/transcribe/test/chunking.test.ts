@@ -17,6 +17,7 @@ import {
   type SilenceSpan,
 } from "../src/chunking.js";
 import { LOCAL_CHUNKING } from "../src/local.js";
+import { toSrt } from "../src/subtitles.js";
 
 /** Every piece fits the limit, cores tile [0, total) without gaps or overlap. */
 function assertTiles(plan: ChunkPlan[], total: number, maxSec: number) {
@@ -1062,6 +1063,39 @@ describe("grouping", () => {
         ],
       },
     ]);
+  });
+
+  it.each(["《》", "【】", "〈〉", "「」", "（）"])("keeps %s with the new speaker and subtitle cue", (pair) => {
+    const [open, close] = pair;
+    const title = open + "活着" + close;
+    const words = [
+      { start: 0, end: 1, text: "哪本书？", speaker: "A" },
+      { start: 1.2, end: 1.2, text: open, speaker: "B" },
+      { start: 1.2, end: 1.8, text: "活着", speaker: "B" },
+      { start: 1.8, end: 1.8, text: close, speaker: "B" },
+    ];
+    const segments = toTimeline(groupWordsForLanguage(words, "zh", "哪本书？" + title), 2);
+    expect(segments).toEqual([
+      { startMs: 0, endMs: 1000, speaker: "A", text: "哪本书？", words: [{ startMs: 0, endMs: 1000, text: "哪本书？" }] },
+      {
+        startMs: 1200, endMs: 1800, speaker: "B", text: title,
+        words: [
+          { startMs: 1200, endMs: 1200, text: open },
+          { startMs: 1200, endMs: 1800, text: "活着" },
+          { startMs: 1800, endMs: 1800, text: close },
+        ],
+      },
+    ]);
+    expect(toSrt(segments)).toBe("1\n00:00:00,000 --> 00:00:01,000\n哪本书？\n\n2\n00:00:01,200 --> 00:00:01,800\n" + title + "\n");
+  });
+
+  it.each([["Hallo", "!"], ["»Hallo", "«"]])("keeps trailing punctuation in %s%s with the preceding speaker", (word, mark) => {
+    const segments = groupWordsIntoSegments([
+      { start: 0, end: 1, text: word, speaker: "A" },
+      { start: 1.1, end: 1.1, text: mark, speaker: "B" },
+      { start: 1.2, end: 1.6, text: "Ja", speaker: "B" },
+    ]);
+    expect(segments.map((s) => [s.speaker, s.text, s.end])).toEqual([["A", word + mark, 1], ["B", "Ja", 1.6]]);
   });
 
   it("handles unspaced joiner, whitespace tokens, boundaries, and multiple punctuation tokens", () => {

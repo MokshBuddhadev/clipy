@@ -992,6 +992,26 @@ describe("assemblyai", () => {
     ]);
   });
 
+  it("keeps a Chinese title with its speaker when utterances are absent", async () => {
+    server = await fakeServer((req, res) => {
+      if (req.url === "/v2/upload") return json(res, { upload_url: "u" });
+      return json(res, {
+        id: "t-title",
+        status: "completed",
+        language_code: "zh",
+        text: "哪本书？《活着》",
+        words: [
+          { text: "哪本书？", start: 0, end: 1000, speaker: "A" },
+          { text: "《", start: 1200, end: 1200, speaker: "B" },
+          { text: "活着", start: 1200, end: 1800, speaker: "B" },
+          { text: "》", start: 1800, end: 1800, speaker: "B" },
+        ],
+      });
+    });
+    const r = await transcribeAssemblyAI(await audioInput(2), { apiKey: KEY, baseUrl: server.url, diarize: true });
+    expect(r.segments.map((s) => [s.speaker, s.text])).toEqual([["A", "哪本书？"], ["B", "《活着》"]]);
+  });
+
   it("omits speaker_labels and speaker fields when diarize is off", async () => {
     server = await fakeServer((req, res) => {
       if (req.url === "/v2/upload") return json(res, { upload_url: "u" });
