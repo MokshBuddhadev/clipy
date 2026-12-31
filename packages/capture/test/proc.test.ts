@@ -231,6 +231,74 @@ describe("ffprobePath", () => {
     expect(ffprobePath("linux", { PATH: [lone, elsewhere].join(delimiter) })).toBe(onPath);
   });
 
+  describe("versioned FFmpeg", () => {
+    it.each(["empty PATH", "competing PATH", "blank override", "Windows"])("prefers the adjacent ffprobe with %s", (scenario) => {
+      const windows = scenario === "Windows" || process.platform === "win32";
+      const ext = windows ? ".exe" : "";
+      const dir = tempDir();
+      const PATH = tempDir();
+      const CLIPY_FFMPEG = stub(dir, "ffmpeg-7" + ext);
+      const sibling = stub(dir, "ffprobe" + ext);
+      if (scenario === "competing PATH") stub(PATH, "ffprobe" + ext);
+      const CLIPY_FFPROBE = scenario === "blank override" ? "  " : undefined;
+      expect(ffprobePath(windows ? "win32" : "linux", { PATH, PATHEXT: ".exe", CLIPY_FFMPEG, CLIPY_FFPROBE })).toBe(sibling);
+    });
+
+    it.skipIf(process.platform === "win32")("keeps ./ffmpeg-7's sibling local even with a competing PATH entry", () => {
+      const dir = tempDir();
+      const PATH = tempDir();
+      stub(dir, "ffmpeg-7");
+      stub(dir, "ffprobe");
+      stub(PATH, "ffprobe");
+      const cwd = process.cwd();
+      try {
+        process.chdir(dir);
+        expect(ffprobePath("linux", { PATH, CLIPY_FFMPEG: "./ffmpeg-7" })).toBe("./ffprobe");
+      } finally {
+        process.chdir(cwd);
+      }
+    });
+
+    it.skipIf(process.platform === "win32")("falls back to PATH for missing, non-executable and directory candidates", () => {
+      const PATH = tempDir();
+      const fallback = stub(PATH, "ffprobe");
+      for (const kind of ["missing", "non-executable", "directory"]) {
+        const dir = tempDir();
+        const CLIPY_FFMPEG = stub(dir, "ffmpeg-7");
+        if (kind === "non-executable") stub(dir, "ffprobe", 0o644);
+        if (kind === "directory") mkdirSync(join(dir, "ffprobe"));
+        expect(ffprobePath("linux", { PATH, CLIPY_FFMPEG })).toBe(fallback);
+      }
+    });
+
+    it("ignores adjacent Windows batch wrappers", () => {
+      const dir = tempDir();
+      const PATH = tempDir();
+      const CLIPY_FFMPEG = stub(dir, "ffmpeg-7.exe");
+      stub(dir, "ffprobe.cmd");
+      stub(dir, "ffprobe.bat");
+      const fallback = stub(PATH, "ffprobe.exe");
+      expect(ffprobePath("win32", { PATH, PATHEXT: ".cmd;.bat;.exe", CLIPY_FFMPEG })).toBe(fallback);
+    });
+
+    it("honours explicit overrides even with an adjacent ffprobe", () => {
+      const dir = tempDir();
+      const env = { PATH: tempDir(), CLIPY_FFMPEG: stub(dir, "ffmpeg-7.exe") };
+      stub(dir, "ffprobe.exe");
+      const chosen = stub(tempDir(), "chosen.exe");
+      expect(ffprobePath("win32", { ...env, CLIPY_FFPROBE: chosen })).toBe(chosen);
+      expect(ffprobePath("win32", { ...env, CLIPY_FFPROBE: join(dir, "missing.exe") })).toBeNull();
+    });
+  });
+
+  it("prefers a matching prefixed sibling over a conventional ffprobe", () => {
+    const dir = tempDir();
+    const CLIPY_FFMPEG = stub(dir, "custom-ffmpeg.exe");
+    const sibling = stub(dir, "custom-ffprobe.exe");
+    stub(dir, "ffprobe.exe");
+    expect(ffprobePath("win32", { PATH: tempDir(), CLIPY_FFMPEG })).toBe(sibling);
+  });
+
   it("falls back to ffprobe on PATH when there is no ffmpeg at all", () => {
     const dir = tempDir();
     const ffprobe = stub(dir, "ffprobe");

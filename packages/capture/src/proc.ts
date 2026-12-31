@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { basename, delimiter, join } from "node:path";
 import type { Platform } from "./types.js";
 
 export function currentPlatform(): Platform {
@@ -116,6 +116,12 @@ export function ffprobePath(platform: Platform = currentPlatform(), env: NodeJS.
   if (ffmpeg) {
     const sibling = ffmpeg.replace(/ffmpeg(\.exe)?$/i, (_m, ext: string | undefined) => `ffprobe${ext ?? ""}`);
     if (sibling !== ffmpeg && findExecutable(sibling, platform, env)) return sibling;
+    if (sibling === ffmpeg) {
+      // Keep the directory prefix verbatim: joining "./" with "ffprobe" would trigger a PATH search.
+      const dir = ffmpeg.slice(0, -basename(ffmpeg).length);
+      const adjacent = findExecutable(dir + (platform === "win32" ? "ffprobe.exe" : "ffprobe"), platform, env, true);
+      if (adjacent) return adjacent;
+    }
   }
   return findExecutable("ffprobe", platform, env, true);
 }
